@@ -1,0 +1,494 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  FACULTY
+  STUDENT
+}
+
+enum AccountStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum MaterialType {
+  PDF
+  DOCUMENT
+  NOTE
+}
+
+enum QuestionType {
+  CONCEPTUAL
+  APPLICATION
+  PROBLEM_SOLVING
+  SHORT_QUIZ
+  SCENARIO
+}
+
+enum DifficultyLevel {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum AssignmentStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  PUBLISHED
+  IN_PROGRESS
+  SUBMITTED
+  UNDER_REVIEW
+  GRADED
+}
+
+enum QuestionSetStatus {
+  GENERATED
+  APPROVED
+  PUBLISHED
+  IN_PROGRESS
+  SUBMITTED
+  UNDER_REVIEW
+  GRADED
+}
+
+enum GenerationSource {
+  AI
+  DEV_FALLBACK
+  MANUAL
+}
+
+enum SubmissionStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  GRADED
+  REOPENED
+}
+
+enum AiFlagConfidence {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum AiFlagStatus {
+  PENDING_REVIEW
+  REVIEWED
+  UNRESOLVED
+  DISMISSED
+}
+
+enum AiMessageSender {
+  STUDENT
+  ASSISTANT
+}
+
+enum AiActionType {
+  HINT
+  EXPLAIN
+  SIMPLIFY
+  GUIDING_QUESTION
+  UNDERSTAND_MISTAKE
+  GENERAL
+}
+
+model User {
+  id           String        @id @default(uuid())
+  email        String        @unique
+  passwordHash String
+  fullName     String
+  role         UserRole
+  studentCode  String?       @unique
+  classYear    String?
+  department   String?
+  status       AccountStatus @default(ACTIVE)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  managedSubjects    Subject[]               @relation("FacultySubjects")
+  enrollments        Enrollment[]
+  uploadedMaterials  StudyMaterial[]
+  createdAssignments Assignment[]            @relation("FacultyAssignments")
+  assignmentTargets  AssignmentTarget[]
+  questionSets       StudentQuestionSet[]
+  submissions        Submission[]
+  evaluationsGiven   Evaluation[]            @relation("EvaluatorEvaluations")
+  evaluationHistory  EvaluationHistory[]
+  reviewedAiFlags    AiFlag[]                @relation("FlagReviewer")
+  aiConversations    AiConversation[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+
+  @@index([role, status])
+  @@index([fullName])
+}
+
+model Subject {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  title       String
+  description String?
+  facultyId   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  faculty     User            @relation("FacultySubjects", fields: [facultyId], references: [id], onDelete: Restrict)
+  chapters    Chapter[]
+  enrollments Enrollment[]
+  materials   StudyMaterial[]
+  assignments Assignment[]
+
+  @@index([facultyId])
+}
+
+model Chapter {
+  id          String   @id @default(uuid())
+  subjectId   String
+  title       String
+  description String?
+  orderIndex  Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  subject     Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  topics      Topic[]
+  materials   StudyMaterial[]
+  assignments Assignment[]
+
+  @@index([subjectId, orderIndex])
+}
+
+model Topic {
+  id                 String   @id @default(uuid())
+  chapterId          String
+  title              String
+  description        String?
+  learningObjectives String[]
+  orderIndex         Int      @default(1)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  chapter     Chapter         @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  materials   StudyMaterial[]
+  assignments Assignment[]
+
+  @@index([chapterId, orderIndex])
+}
+
+model Enrollment {
+  id         String   @id @default(uuid())
+  studentId  String
+  subjectId  String
+  enrolledAt DateTime @default(now())
+
+  student User    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, subjectId])
+  @@index([subjectId])
+}
+
+model StudyMaterial {
+  id           String       @id @default(uuid())
+  title        String
+  description  String?
+  type         MaterialType
+  contentText  String?
+  fileName     String?
+  filePath     String?
+  mimeType     String?
+  fileSize     Int?
+  isApproved   Boolean      @default(true)
+  subjectId    String
+  chapterId    String?
+  topicId      String?
+  uploadedById String
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  subject             Subject              @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  chapter             Chapter?             @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  topic               Topic?               @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  uploadedBy          User                 @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  assignmentMaterials AssignmentMaterial[]
+
+  @@index([subjectId, isApproved])
+  @@index([chapterId])
+  @@index([topicId])
+}
+
+model Assignment {
+  id                 String           @id @default(uuid())
+  title              String
+  instructions       String
+  subjectId          String
+  chapterId          String?
+  topicId            String?
+  learningObjectives String[]
+  difficulty         DifficultyLevel
+  totalMarks         Int
+  deadline           DateTime
+  status             AssignmentStatus @default(DRAFT)
+  facultyId          String
+  approvedAt         DateTime?
+  publishedAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  subject          Subject              @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  chapter          Chapter?             @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  topic            Topic?               @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  faculty          User                 @relation("FacultyAssignments", fields: [facultyId], references: [id], onDelete: Restrict)
+  materials        AssignmentMaterial[]
+  targetStudents   AssignmentTarget[]
+  questions        AssignmentQuestion[]
+  questionSets     StudentQuestionSet[]
+  submissions      Submission[]
+  aiConversations  AiConversation[]
+
+  @@index([facultyId, status])
+  @@index([subjectId, status])
+  @@index([deadline])
+}
+
+model AssignmentMaterial {
+  id           String @id @default(uuid())
+  assignmentId String
+  materialId   String
+
+  assignment Assignment    @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  material   StudyMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, materialId])
+}
+
+model AssignmentTarget {
+  id           String   @id @default(uuid())
+  assignmentId String
+  studentId    String
+  assignedAt   DateTime @default(now())
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student    User       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, studentId])
+  @@index([studentId])
+}
+
+model AssignmentQuestion {
+  id           String       @id @default(uuid())
+  assignmentId String
+  questionType QuestionType
+  marks        Int
+  orderIndex   Int          @default(1)
+  promptHint   String?
+
+  assignment            Assignment             @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  personalizedQuestions PersonalizedQuestion[]
+
+  @@index([assignmentId, orderIndex])
+}
+
+model StudentQuestionSet {
+  id               String            @id @default(uuid())
+  assignmentId     String
+  studentId        String
+  status           QuestionSetStatus @default(GENERATED)
+  generationSource GenerationSource  @default(DEV_FALLBACK)
+  generationLog    String?
+  generatedAt      DateTime          @default(now())
+  approvedAt       DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  assignment Assignment             @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student    User                   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  questions  PersonalizedQuestion[]
+  submission Submission?
+
+  @@unique([assignmentId, studentId])
+  @@index([studentId, status])
+}
+
+model PersonalizedQuestion {
+  id                  String       @id @default(uuid())
+  questionSetId       String
+  blueprintQuestionId String?
+  questionType        QuestionType
+  promptText          String
+  expectedRubric      String?
+  learningObjective   String?
+  marks               Int
+  orderIndex          Int          @default(1)
+  isEditedByFaculty   Boolean      @default(false)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  questionSet       StudentQuestionSet  @relation(fields: [questionSetId], references: [id], onDelete: Cascade)
+  blueprintQuestion AssignmentQuestion? @relation(fields: [blueprintQuestionId], references: [id], onDelete: SetNull)
+  answers           SubmissionAnswer[]
+
+  @@index([questionSetId, orderIndex])
+}
+
+model Submission {
+  id            String           @id @default(uuid())
+  assignmentId  String
+  studentId     String
+  questionSetId String           @unique
+  status        SubmissionStatus @default(DRAFT)
+  submittedAt   DateTime?
+  lastSavedAt   DateTime         @default(now())
+  reopenedAt    DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  assignment  Assignment         @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student     User               @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  questionSet StudentQuestionSet @relation(fields: [questionSetId], references: [id], onDelete: Cascade)
+  answers     SubmissionAnswer[]
+  evaluation  Evaluation?
+  aiFlags     AiFlag[]
+
+  @@unique([assignmentId, studentId])
+  @@index([studentId, status])
+  @@index([assignmentId, status])
+}
+
+model SubmissionAnswer {
+  id                     String   @id @default(uuid())
+  submissionId           String
+  personalizedQuestionId String
+  answerText             String   @default("")
+  updatedAt              DateTime @updatedAt
+
+  submission           Submission           @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  personalizedQuestion PersonalizedQuestion @relation(fields: [personalizedQuestionId], references: [id], onDelete: Cascade)
+  aiFlags              AiFlag[]
+
+  @@unique([submissionId, personalizedQuestionId])
+}
+
+model Evaluation {
+  id                   String   @id @default(uuid())
+  submissionId         String   @unique
+  evaluatorId          String
+  totalMarksAwarded    Float
+  maxMarks             Int
+  aiSuggestedMarks     Float?
+  aiReasoning          String?
+  overallFeedback      String?
+  questionFeedbackJson Json?
+  isReleased           Boolean  @default(true)
+  evaluatedAt          DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  submission Submission          @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  evaluator  User                @relation("EvaluatorEvaluations", fields: [evaluatorId], references: [id], onDelete: Restrict)
+  history    EvaluationHistory[]
+
+  @@index([evaluatorId])
+}
+
+model EvaluationHistory {
+  id            String   @id @default(uuid())
+  evaluationId  String
+  evaluatorId   String
+  previousMarks Float?
+  newMarks      Float
+  feedback      String?
+  note          String?
+  createdAt     DateTime @default(now())
+
+  evaluation Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  evaluator  User       @relation(fields: [evaluatorId], references: [id], onDelete: Restrict)
+
+  @@index([evaluationId, createdAt])
+}
+
+model AiFlag {
+  id             String           @id @default(uuid())
+  submissionId   String
+  answerId       String?
+  reason         String
+  confidenceLevel AiFlagConfidence @default(LOW)
+  indicatorLabel String           @default("Possible AI-generated content — review recommended")
+  status         AiFlagStatus     @default(PENDING_REVIEW)
+  reviewedById   String?
+  facultyNote    String?
+  createdAt      DateTime         @default(now())
+  reviewedAt     DateTime?
+
+  submission Submission        @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  answer     SubmissionAnswer? @relation(fields: [answerId], references: [id], onDelete: SetNull)
+  reviewedBy User?             @relation("FlagReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([submissionId, status])
+}
+
+model AiConversation {
+  id           String   @id @default(uuid())
+  studentId    String
+  assignmentId String?
+  title        String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  student    User        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  assignment Assignment? @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+  messages   AiMessage[]
+
+  @@index([studentId, assignmentId])
+}
+
+model AiMessage {
+  id             String          @id @default(uuid())
+  conversationId String
+  sender         AiMessageSender
+  actionType     AiActionType    @default(GENERAL)
+  content        String
+  sourceUsed     String?
+  createdAt      DateTime        @default(now())
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  type      String
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean   @default(false)
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+}

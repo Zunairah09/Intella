@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: intella-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: intella
+      POSTGRES_PASSWORD: intella_password
+      POSTGRES_DB: intella_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - intella_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U intella -d intella_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  intella_pgdata:
